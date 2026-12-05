@@ -80,11 +80,20 @@ const AuthRoutes = HttpRouter.add("*", "/api/auth/*", (request) =>
   }).pipe(Effect.scoped, Effect.orDie),
 );
 
-const RpcRoutes = RpcServer.layerHttp({
-  group: SpanRpcs,
-  path: "/api/rpc",
-  protocol: "http",
-}).pipe(Layer.provide([RpcLive, RpcSerialization.layerJson]));
+/**
+ * The RPC endpoint. Each request starts its own RPC server, scoped to that
+ * request. A Worker drops the timers a request set once it ends, so a server
+ * started while the handler was built during an earlier request (as
+ * `RpcServer.layerHttp` does) may never start, leaving every call to hang.
+ */
+const RpcRoutes = HttpRouter.add(
+  "POST",
+  "/api/rpc",
+  Effect.gen(function* () {
+    const serve = yield* RpcServer.toHttpEffect(SpanRpcs);
+    return yield* serve;
+  }).pipe(Effect.provide([RpcLive, RpcSerialization.layerJson]), Effect.scoped),
+);
 
 /**
  * Renders a page on the server. Its queries call the RPC handlers in-process,
