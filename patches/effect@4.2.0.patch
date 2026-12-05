@@ -1,0 +1,470 @@
+diff --git a/dist/ui/Query.js b/dist/ui/Query.js
+index 823be904f595e899df79cbfd1dd7993e542aa03e..7f149eaa0e2302683fcd04d9bca0c6e072d5ac45 100644
+--- a/dist/ui/Query.js
++++ b/dist/ui/Query.js
+@@ -2526,6 +2526,19 @@ const buildCache = (context, options) => {
+   let windowOpen = false;
+   // From a hydration until adoption: saved values would change the adopted frame.
+   let adopting = false;
++  // Streamed SSR: entries the server is still fetching, by query name, then args key. They don't fetch
++  // until the server's value arrives, the server reports it missed, or the stream ends.
++  const awaiting = new Map();
++  const isAwaiting = entry => awaiting.size > 0 && awaiting.get(entry.def.name)?.has(entry.argsKey) === true;
++  const stopAwaiting = entry => {
++    const keys = awaiting.get(entry.def.name);
++    if (keys === undefined || !keys.delete(entry.argsKey)) return false;
++    if (keys.size === 0) awaiting.delete(entry.def.name);
++    return true;
++  };
++  // Streamed SSR, on the server: entries still fetching when the render was serialised, and who hears them settle.
++  const streaming = new Set();
++  let onStreamed;
+   // Entries made while adopting and not shipped: they look up their saved value at adoption.
+   const unrestored = new Set();
+   // Writes and invalidations, entry creation and run starts share one sequence.
+@@ -2749,7 +2762,7 @@ const buildCache = (context, options) => {
+   const inWindow = entry => windowOpen && entry.hydrated;
+   /** The server value. `waiting` means only that a stored fetch is in flight, and not a list's append. */
+   const view = entry => {
+-    const waiting = entry.fetch !== undefined && !entry.fetch.append;
++    const waiting = entry.fetch !== undefined && !entry.fetch.append || entry.result === undefined && isAwaiting(entry);
+     return entry.result === undefined ? AsyncResult.initial(waiting) : withWaiting(entry.result, waiting);
+   };
+   /** The server value with every patch applied in issue order. A patch that throws is dropped from the entry. */
+@@ -2865,6 +2878,7 @@ const buildCache = (context, options) => {
+   const afterQuiet = entry => {
+     // Called after the entry's emission, so a run's wait ends after its watchers have seen the settle.
+     checkAwaits(entry);
++    if (streaming.size > 0 && entry.fetch === undefined && streaming.delete(entry)) onStreamed?.(entry);
+     if (disposed || !idleEligible(entry)) return;
+     if (entry.result === undefined && entry.fetch === undefined) {
+       return removeEntry(entry);
+@@ -3082,6 +3096,11 @@ const buildCache = (context, options) => {
+    */
+   const ensureFetch = (entry, trigger, build, parent, watcher) => {
+     if (entry.fetch !== undefined || disposed || !fetches) return;
++    // The server is still fetching it. An invalidation means a write the server's value may predate: fetch.
++    if (isAwaiting(entry) && entry.result === undefined) {
++      if (trigger !== "invalidation") return;
++      stopAwaiting(entry);
++    }
+     if (settleOnce && entry.result !== undefined) return;
+     if (hasLive(entry)) {
+       holdBack(entry, trigger, watcher);
+@@ -4109,10 +4128,18 @@ const buildCache = (context, options) => {
+     }
+   };
+   let emitted;
+-  const dehydrate = () => {
++  const dehydrate = dehydrateOptions => {
+     const out = {};
+     emitted = new Map();
++    const keep = dehydrateOptions?.stream === true;
+     for (const entry of allEntries()) {
++      // Streamed SSR: a fetch still in flight keeps running, and its entry is shipped once it settles.
++      if (keep && entry.result === undefined && entry.fetch !== undefined && entry.def.live === undefined && !holdsRedacted(entry.def.args.ast) && !holdsRedacted(entry.def.success.ast) && !holdsRedacted(entry.def.error.ast)) {
++        streaming.add(entry);
++        // The tree is serialised: its watchers hear nothing more, a failure included.
++        for (const watcher of entry.watchers) watcher.active = false;
++        continue;
++      }
+       dropFetch(entry);
+       resumeAll(entry.waiters, Exit.interrupt());
+       resumeAll(entry.moreWaiters, Exit.interrupt());
+@@ -4145,6 +4172,123 @@ const buildCache = (context, options) => {
+     }
+     return out;
+   };
++  /** One entry as `dehydrate` ships it, or `undefined` if it has nothing to ship or fails to encode. */
++  const encodeEntry = entry => {
++    const result = entry.result;
++    if (result === undefined) return undefined;
++    try {
++      const codec = entry.def.codec();
++      return result._tag === "Success" ? [entry.argsKey, 0, codec.encodeSuccess(result.value), result.timestamp] : [entry.argsKey, 1, result.cause.reasons.filter(Cause.isFailReason).map(reason => codec.encodeError(reason.error)), entry.settledAt];
++    } catch {
++      const logKey = logKeyOf(entry);
++      report(new EncodeFailed({
++        query: entry.def.name,
++        logKey,
++        message: "[Query] the entry of " + quote(entry.def.name) + " at " + logKey + " failed to encode. It was left out, and the client fetches it."
++      }));
++      return undefined;
++    }
++  };
++  /**
++   * Streamed SSR, on the server: the entries `dehydrate({ stream: true })` kept fetching, by query name then
++   * args key, and a subscription that hears each settle with its shipped tuple, or `undefined` when it
++   * settled with nothing to ship (the client fetches it). `onDone` runs once all have settled.
++   */
++  const streamed = () => {
++    const out = {};
++    for (const entry of streaming) (out[entry.def.name] ??= []).push(entry.argsKey);
++    return out;
++  };
++  const onStreamedEntry = (listener, onDone) => {
++    const done = () => {
++      onStreamed = undefined;
++      onDone();
++    };
++    onStreamed = entry => {
++      listener(entry.def.name, entry.argsKey, encodeEntry(entry));
++      if (streaming.size === 0) done();
++    };
++    if (streaming.size === 0) done();
++    return () => {
++      onStreamed = undefined;
++    };
++  };
++  /** Streamed SSR, on the client: the entries the server is still fetching, from the state's `~streaming`. */
++  const awaitStreamed = input => {
++    if (disposed || input === null || typeof input !== "object") return;
++    for (const [name, keys] of Object.entries(input)) {
++      if (!Array.isArray(keys)) continue;
++      let set = awaiting.get(name);
++      if (set === undefined) awaiting.set(name, set = new Set());
++      for (const key of keys) if (typeof key === "string") set.add(key);
++    }
++  };
++  /** An entry the client stopped awaiting: fetched if anything still wants it. */
++  const fetchIfWanted = entry => {
++    if (entry.removed || entry.result !== undefined) return;
++    const build = survivingBuild(entry);
++    if (build !== undefined) ensureFetch(entry, entry.watchers.size > 0 ? "watch" : "get", build);
++    else afterQuiet(entry);
++  };
++  /**
++   * Streamed SSR, on the client: a streamed entry arrived. `tuple` is what `dehydrate` ships, or `undefined`
++   * when the server missed it, which the client then fetches.
++   */
++  const receiveStreamed = (name, argsKey, tuple) => {
++    if (disposed) return;
++    const keys = awaiting.get(name);
++    if (keys === undefined || !keys.delete(argsKey)) return;
++    if (keys.size === 0) awaiting.delete(name);
++    const def = queries.get(name);
++    const entry = def === undefined ? undefined : lookup(def, argsKey);
++    if (tuple === undefined || !Array.isArray(tuple) || tuple[0] !== argsKey) {
++      if (entry !== undefined) fetchIfWanted(entry);
++      return;
++    }
++    if (entry === undefined || entry.result === undefined && entry.fetch === undefined && entry.watchers.size === 0 && entry.waiters.size === 0) {
++      // Nothing reads it yet: it hydrates as the server's first entries do, when its query reads it.
++      let byKey = raw.get(name);
++      if (byKey === undefined) raw.set(name, byKey = new Map());
++      byKey.set(argsKey, tuple);
++      if (def !== undefined) decodeRaw(def);
++      return;
++    }
++    if (entry.result !== undefined || entry.fetch !== undefined) return;
++    let result;
++    try {
++      const codec = def.codec();
++      result = tuple[1] === 0 ? AsyncResult.success(codec.decodeSuccess(tuple[2]), {
++        timestamp: tuple[3]
++      }) : AsyncResult.failure(Cause.fromReasons(tuple[2].map(error => Cause.makeFailReason(codec.decodeError(error)))));
++    } catch {
++      const logKey = logKeyOf(entry);
++      report(new HydrationDecodeFailed({
++        query: def.name,
++        part: "value",
++        logKey,
++        message: "[Query] a streamed entry of " + quote(def.name) + " at " + logKey + " failed to decode. It is fetched."
++      }));
++      return fetchIfWanted(entry);
++    }
++    store(entry, result);
++    resumeAll(entry.waiters, result._tag === "Success" ? Exit.succeed(result.value) : Exit.failCause(result.cause));
++    afterFetch(entry, true, undefined);
++  };
++  /** Streamed SSR, on the client: the server sent all it will. What's still awaited is fetched. */
++  const endStreamed = () => {
++    if (awaiting.size === 0) return;
++    const left = [];
++    for (const [name, keys] of awaiting) {
++      const def = queries.get(name);
++      if (def === undefined) continue;
++      for (const key of keys) {
++        const entry = lookup(def, key);
++        if (entry !== undefined) left.push(entry);
++      }
++    }
++    awaiting.clear();
++    for (const entry of left) fetchIfWanted(entry);
++  };
+   const checkWire = input => {
+     const parsed = parseRaw(input);
+     if (parsed === undefined) return ["the ~query state isn't the tuple shape"];
+@@ -4257,6 +4401,11 @@ const buildCache = (context, options) => {
+     hydrate,
+     closeWindow,
+     isWindowOpen: () => windowOpen,
++    streamed,
++    onStreamedEntry,
++    awaitStreamed,
++    receiveStreamed,
++    endStreamed,
+     seed,
+     onFetch: (listener, onDispose) => {
+       if (disposed) {
+diff --git a/dist/ui/Renderer.d.ts b/dist/ui/Renderer.d.ts
+index 0c472595f5c010d4118d79627d052a177e05a26d..8669cf55834476e7d4ac85bcfa1bf79813506cfd 100644
+--- a/dist/ui/Renderer.d.ts
++++ b/dist/ui/Renderer.d.ts
+@@ -352,6 +352,9 @@ export interface State {
+     } | undefined;
+     readonly "~static"?: boolean | undefined;
+     readonly "~key"?: string | undefined;
++    readonly "~streaming"?: {
++        readonly [query: string]: ReadonlyArray<string>;
++    } | undefined;
+ }
+ /**
+  * A node of a server-rendered tree. A `Range` is one instance's nodes, a
+diff --git a/dist/ui/html/HtmlServer.d.ts b/dist/ui/html/HtmlServer.d.ts
+index 050aef15acac442a0c40f56c1393e6f397361459..5f5f4769d9571d0028432a9957ac26a576e75aad 100644
+--- a/dist/ui/html/HtmlServer.d.ts
++++ b/dist/ui/html/HtmlServer.d.ts
+@@ -62,6 +62,7 @@
+  */
+ import * as Context from "../../Context.ts";
+ import type * as Duration from "../../Duration.ts";
++import type * as Stream from "../../Stream.ts";
+ import * as Effect from "../../Effect.ts";
+ import type * as Component from "../Component.ts";
+ import type * as Renderer from "../Renderer.ts";
+@@ -99,6 +100,13 @@ export interface Rendered<out Model> {
+     readonly head: string;
+     readonly htmlAttributes: string;
+     readonly bodyAttributes: string;
++    /**
++     * Streamed SSR: with `stream`, the query entries that missed the budget,
++     * as `<script>` tags to write after the state as each one settles, then
++     * one that ends the stream. Empty when nothing missed it. Run it: it owns
++     * the fetches, which the caller's Scope also ends.
++     */
++    readonly late?: Stream.Stream<string> | undefined;
+ }
+ /**
+  * Whether `renderToHtml` marks the rendered state as static (`~static`) when
+@@ -179,6 +187,16 @@ export declare const renderToHtml: <Name extends string, Props, Model, Msg, Even
+     readonly key?: string | undefined;
+     readonly static?: boolean | undefined;
+     readonly includeProps?: boolean | undefined;
++    /**
++     * Streamed SSR: fetches that miss the budget keep running instead of
++     * being interrupted. The state lists them under `~streaming`, the client
++     * awaits them instead of fetching, and `late` ships each as it settles.
++     * `timeout` (default 10 seconds) ends the stream; the client fetches what
++     * it didn't ship.
++     */
++    readonly stream?: boolean | {
++        readonly timeout?: Duration.Input | undefined;
++    } | undefined;
+ }) => Effect.Effect<Rendered<Model>, never, Exclude<R | RP, Html.Host>>;
+ /**
+  * The state as JSON that is safe inside `<script type="application/json">`:
+diff --git a/dist/ui/html/HtmlServer.js b/dist/ui/html/HtmlServer.js
+index 76cd55cb1d01e3025748d39bcd03ba82d7f22458..48125a6c9cb7cf4b7b6749d485bbce47e3f6076f 100644
+--- a/dist/ui/html/HtmlServer.js
++++ b/dist/ui/html/HtmlServer.js
+@@ -62,6 +62,7 @@
+  */
+ import * as Context from "../../Context.js";
+ import * as Effect from "../../Effect.js";
++import * as Stream from "../../Stream.js";
+ import * as runtime from "../internal/runtime.js";
+ import * as Html from "./Html.js";
+ import { noopHost } from "./internal/noopHost.js";
+@@ -151,6 +152,7 @@ export const renderToHtml = (component, props, options) => Effect.contextWith(co
+     key: options?.key,
+     static: options?.static ?? Context.get(context, Static),
+     includeProps: options?.includeProps,
++    stream: options?.stream,
+     sink: writer
+   }).pipe(Effect.provideService(Html.Host, noopHost), Effect.map(rendered => {
+     const head = server.htmlHead(rendered.head);
+@@ -162,10 +164,19 @@ export const renderToHtml = (component, props, options) => Effect.contextWith(co
+       failures: rendered.failures,
+       head: server.headTags(head),
+       htmlAttributes: server.attributes(server.htmlOwned(head)),
+-      bodyAttributes: server.attributes(server.bodyOwned(head))
++      bodyAttributes: server.attributes(server.bodyOwned(head)),
++      late: rendered.state["~streaming"] === undefined ? Stream.empty : rendered.late.pipe(Stream.map(entry => streamScript([entry.query, entry.key, entry.entry ?? null])), Stream.concat(Stream.succeed(streamScript(0))))
+     };
+   }));
+ });
++/**
++ * The global the streamed `<script>`s push to, and the client reads from.
++ *
++ * @internal
++ */
++export const streamGlobal = "__effectUiStream";
++const escapeJson = json => json.replace(/[<\u2028\u2029]/g, char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
++const streamScript = item => `<script>(self.${streamGlobal}||=[]).push(${escapeJson(JSON.stringify(item))});document.currentScript.remove()</script>`;
+ /**
+  * The state as JSON that is safe inside `<script type="application/json">`:
+  * `<` and the line separators are escaped, so the script can't end early.
+diff --git a/dist/ui/internal/hydrateRun.js b/dist/ui/internal/hydrateRun.js
+index f68865e8484941e616f814cc9b2e7ea494c5d738..00216d84f29f3a73be7e78ec3d1cebb2e0c7b0b1 100644
+--- a/dist/ui/internal/hydrateRun.js
++++ b/dist/ui/internal/hydrateRun.js
+@@ -423,6 +423,38 @@ class Waits {
+     return out;
+   }
+ }
++/**
++ * Streamed SSR: feeds the cache what the server's streamed `<script>`s push to `streamGlobal`, now and as
++ * they run. `0` ends the stream. The pushes are kept, so each cache a hydration builds replays them all.
++ * A document that has finished parsing has run them all, so whatever is still awaited then is fetched.
++ */
++const streamGlobal = "__effectUiStream";
++const streamListeners = /*#__PURE__*/new WeakMap();
++const connectStreamed = cache => {
++  const take = item => {
++    if (item === 0) cache.endStreamed();else if (Array.isArray(item)) cache.receiveStreamed(item[0], item[1], item[2] ?? undefined);
++  };
++  const log = globalThis[streamGlobal] ??= [];
++  let listeners = streamListeners.get(log);
++  if (listeners === undefined) {
++    const ownListeners = listeners = new Set();
++    streamListeners.set(log, listeners);
++    const push = log.push;
++    log.push = (...items) => {
++      const length = push.apply(log, items);
++      for (const listener of Array.from(ownListeners)) {
++        for (const item of items) listener(item);
++      }
++      return length;
++    };
++  }
++  for (const item of log.slice()) take(item);
++  listeners.add(take);
++  const doc = globalThis.document;
++  if (doc === undefined || doc.readyState !== "loading") cache.endStreamed();else doc.addEventListener("DOMContentLoaded", () => cache.endStreamed(), {
++    once: true
++  });
++};
+ /** @internal */
+ export const hydrating = (state, adopt) => {
+   const shipped = shippedOf(state);
+@@ -446,6 +478,16 @@ export const hydrating = (state, adopt) => {
+         windowClosed = true;
+         input.cache()?.closeWindow();
+       };
++      // Streamed SSR: the entries the server is still fetching arrive once the page is adopted, so they
++      // never change what adoption compares against.
++      const streamed = state["~streaming"];
++      let connected = false;
++      const connectStream = () => {
++        const cache = input.cache();
++        if (streamed === undefined || connected || cache === undefined) return;
++        connected = true;
++        connectStreamed(cache);
++      };
+       const checkAdopted = () => {
+         if (adoptedDone || !started || !hydration.settled()) return;
+         if (!waits.parked(hydration)) return;
+@@ -454,12 +496,13 @@ export const hydrating = (state, adopt) => {
+           adoptionHead = headOf();
+         }
+         closeWindow();
++        connectStream();
+         for (const f of adoptedWaiters.splice(0)) f();
+       };
+       const waits = new Waits(input.record, checkAdopted, state);
+       const hydration = make(state, input.bridged, input.base, !input.dom ? undefined : adopt?.(input.base, input.container, input.path), checkAdopted, input.decodedRoot, input.heldFor, shipped);
+       return {
+-        hasQuery: state["~query"] !== undefined,
++        hasQuery: state["~query"] !== undefined || streamed !== undefined,
+         record: (inst, draft) => {
+           const next = waits.step(inst, draft, hydration);
+           return next === undefined ? {
+@@ -485,6 +528,10 @@ export const hydrating = (state, adopt) => {
+             });
+             if (windowClosed) cache.closeWindow();
+           }
++          if (streamed !== undefined) {
++            cache.awaitStreamed(streamed);
++            if (adoptedDone) connectStream();
++          }
+         },
+         closeWindow,
+         end: () => {
+diff --git a/dist/ui/internal/runtime.js b/dist/ui/internal/runtime.js
+index 1aa5aa255eaadb4d2eab81735c32e2c9069f4233..0e8114f44d3e086d8429762a0fa4fb86e1253775 100644
+--- a/dist/ui/internal/runtime.js
++++ b/dist/ui/internal/runtime.js
+@@ -10,6 +10,10 @@ import * as Fiber from "../../Fiber.js";
+ import * as AsyncResult from "../../reactivity/AsyncResult.js";
+ import * as Scheduler from "../../Scheduler.js";
+ import * as Scope from "../../Scope.js";
++import * as Exit from "../../Exit.js";
++import * as Option from "../../Option.js";
++import * as Queue from "../../Queue.js";
++import * as Stream from "../../Stream.js";
+ import * as Command from "../Command.js";
+ import * as View from "../View.js";
+ import * as domHost from "./domHost.js";
+@@ -666,7 +670,10 @@ const onScheduler = (ctx, callers = Context.get(ctx, Scheduler.Scheduler)) => {
+  *
+  * @internal
+  */
+-export const prerender = (component, rootProps, options) => withProps(rootProps, props => Effect.acquireUseRelease(Scope.make("sequential"), Effect.fnUntraced(function* (scope) {
++export const prerender = (component, rootProps, options) => withProps(rootProps, props => {
++  // Streamed SSR: set once the render's Scope belongs to the `late` Stream, which closes it.
++  let handedOff = false;
++  return Effect.acquireUseRelease(Scope.make("sequential"), Effect.fnUntraced(function* (scope) {
+   const budget = Duration.fromInputUnsafe(options.budget);
+   const started = !Duration.isZero(budget);
+   const ctx = Context.add(yield* Effect.context(), Scope.Scope, scope);
+@@ -693,19 +700,46 @@ export const prerender = (component, rootProps, options) => withProps(rootProps,
+   }
+   const cache = root.freeze();
+   if (cache !== undefined) options.onFinish?.(cache);
+-  const query = cache === undefined ? {} : cache.dehydrate();
++  const stream = options.stream !== undefined && options.stream !== false;
++  const query = cache === undefined ? {} : cache.dehydrate(stream ? {
++    stream: true
++  } : undefined);
+   const instance = root.instance;
+   const snap = serialize.snapshot(instance, made.deferred, cache?.shipped);
+   const nodes = [];
+   const state = yield* serialize.write(snap, query, ctx, options.static === true, options.sink ?? serialize.nodeSink(nodes), options.key, options.includeProps === true ? yield* serialize.encodeProps(instance, props, ctx) : undefined);
++  let late = Stream.empty;
++  if (stream && cache !== undefined) {
++    const streamed = cache.streamed();
++    if (Object.keys(streamed).length > 0) {
++      state["~streaming"] = streamed;
++      handedOff = true;
++      const timeout = Duration.fromInputUnsafe(typeof options.stream === "object" && options.stream.timeout !== undefined ? options.stream.timeout : "10 seconds");
++      const close = Scope.close(scope, Exit.void);
++      // Held by the caller's Scope too, if there is one, so a Stream that never runs can't keep fetching.
++      const outer = Context.getOption(yield* Effect.context(), Scope.Scope);
++      if (Option.isSome(outer) && outer.value !== scope) yield* Scope.addFinalizer(outer.value, close);
++      late = Stream.callback(queue => Effect.acquireRelease(Effect.sync(() => cache.onStreamedEntry((query, key, entry) => {
++        Queue.offerUnsafe(queue, {
++          query,
++          key,
++          entry
++        });
++      }, () => {
++        Queue.endUnsafe(queue);
++      })), off => Effect.sync(off))).pipe(Stream.interruptWhen(Effect.sleep(timeout)), Stream.ensuring(close));
++    }
++  }
+   return {
+     nodes,
+     state,
+     model: root.model(),
+     head: headOf(root),
+-    failures
++    failures,
++    late
+   };
+-}), (scope, exit) => Scope.close(scope, exit)));
++}), (scope, exit) => handedOff && Exit.isSuccess(exit) ? Effect.void : Scope.close(scope, exit));
++});
+ /** @internal */
+ export const headOf = root => {
+   const elements = root.instance.component.elements;
