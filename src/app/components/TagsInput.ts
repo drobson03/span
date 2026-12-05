@@ -1,8 +1,8 @@
-import { UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Combobox } from "@effect/ui-kit";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Combobox } from "effect/ui/kit";
 import { Check, Plus, X } from "lucide";
 import { GetWorkoutTags } from "~/queries";
 import { badge, Icon, menuItem, popoverReset, popup } from "~/ui";

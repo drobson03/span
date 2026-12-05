@@ -1,8 +1,8 @@
-import { Head, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { format } from "date-fns";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import type { ExerciseMeasurement, ProgressionPoint } from "~/domain";
 import { formatDuration } from "~/lib/utils";
 import { GetExerciseProgression } from "~/queries";
@@ -102,7 +102,7 @@ export const AnalyticsPage = Html.component({
                 metrics.map((m) =>
                   h.button
                     .key(m)
-                    .attrs({ type: "button", "aria-pressed": String(m === metric) })
+                    .attrs({ type: "button", "aria-pressed": m === metric ? "true" : "false" })
                     .class(
                       button({ size: "sm", variant: m === metric ? "default" : "outline" }),
                       m !== metric && "text-muted-foreground",

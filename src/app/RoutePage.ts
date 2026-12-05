@@ -1,6 +1,6 @@
-import type { Component } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
+import type { Component } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { AppRoute } from "~/routes";
 import { button, Spinner } from "~/ui";
 import {

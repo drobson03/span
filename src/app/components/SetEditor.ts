@@ -1,7 +1,7 @@
-import { UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Popover } from "@effect/ui-kit";
 import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Popover } from "effect/ui/kit";
 import { Minus, Plus, Trash2 } from "lucide";
 import { ExerciseMeasurement } from "~/domain";
 import { formatDuration } from "~/lib/utils";
@@ -116,7 +116,7 @@ export const SetEditor = Html.component({
                 ),
             })
             .children(show(value)),
-          popover.portal(h.dialog.class(popoverReset))?.children(
+          popover.portal(h.div.class(popoverReset))?.children(
             popover.positioner(h.div.class("z-50")).children(
               popover.popup(h.div.class(popup, "w-64 p-4")).children(
                 h.div.class("flex flex-col gap-3").children(

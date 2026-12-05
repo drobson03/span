@@ -1,8 +1,8 @@
 
-import { Html } from "@effect/ui/html";
 import { add, endOfWeek, format, isBefore, isSameDay } from "date-fns";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Html } from "effect/ui/html";
 import { GetWorkoutsSince } from "~/queries";
 import { card, cardContent, cardHeader, cardTitle } from "~/ui";
 

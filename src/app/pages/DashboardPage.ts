@@ -1,6 +1,6 @@
-import { Head } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
+import { Head } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { Heatmap } from "../components/Heatmap";
 
 export const DashboardPage = Html.component({

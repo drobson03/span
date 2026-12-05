@@ -4,7 +4,7 @@ A workout tracking app with analytics and calendar views. Built with [Effect UI]
 
 ## Tech Stack
 
-- **UI:** [Effect UI](https://ui.effect.website) (`@effect/ui`, server-rendered and hydrated, with queries and commands) and `@effect/ui-kit` for menus, dialogs, popovers, comboboxes and toasts
+- **UI:** [Effect UI](https://ui.effect.website) (`effect/ui`, server-rendered and hydrated, with queries and commands) and `effect/ui/kit` for menus, dialogs, popovers, comboboxes and toasts
 - **API:** [Effect RPC](https://effect.website), one `SpanRpcs` group served at `/api/rpc`. Server renders call the handlers in-process
 - **Hosting:** Cloudflare Workers, deployed with [Alchemy](https://alchemy.run) (`alchemy.run.ts`)
 - **Database:** PostgreSQL (Neon) through [Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/), with [Drizzle ORM](https://orm.drizzle.team)

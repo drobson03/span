@@ -1,7 +1,7 @@
-import { Command, Component, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Dialog, ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Dialog, ToastProvider } from "effect/ui/kit";
 import { CreateExerciseType, UpdateExerciseType } from "~/commands";
 import {
   AdminExerciseType,
@@ -128,7 +128,7 @@ const ExerciseTypeForm = Html.component({
                 .key(measurement)
                 .attrs({
                   type: "button",
-                  "aria-pressed": String(model.measurement === measurement),
+                  "aria-pressed": model.measurement === measurement ? "true" : "false",
                 })
                 .class(
                   button({ variant: "outline" }),
@@ -191,7 +191,7 @@ export const ExerciseTypeDialog = Html.component({
         h.div.class("contents").children(
           h.props.withTrigger &&
             dialog.trigger(h.button.attr("type", "button").class(button())).children("New"),
-          dialog.portal(h.dialog.class(dialogPortal))?.children(
+          dialog.portal(h.div.class(dialogPortal))?.children(
             dialog.backdrop(h.div.class(dialogBackdrop)),
             dialog.viewport(h.div.class(dialogViewport)).children(
               dialog.popup(h.div.class(dialogPopup)).children(

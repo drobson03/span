@@ -1,6 +1,4 @@
 import assets from "virtual:client-assets";
-import { Router } from "@effect/ui";
-import { HtmlServer } from "@effect/ui/html";
 import { Effect, Layer, Option } from "effect";
 import {
   HttpRouter,
@@ -8,6 +6,8 @@ import {
   HttpServerResponse,
 } from "effect/http";
 import { RpcSerialization, RpcServer, RpcTest } from "effect/rpc";
+import { Router } from "effect/ui";
+import { HtmlServer } from "effect/ui/html";
 import { Api } from "~/api";
 import { App } from "~/app/App";
 import { pageModule } from "~/app/pages";

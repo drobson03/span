@@ -1,6 +1,6 @@
-import { Command, Head, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { Effect, Schema } from "effect";
+import { Command, Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { MoveUpRight } from "lucide";
 import { button, card, cardContent, cardHeader, cardTitle, Icon, Spinner } from "~/ui";
 

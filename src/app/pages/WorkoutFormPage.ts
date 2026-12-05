@@ -1,9 +1,9 @@
-import { Command, Component, Head, Router, UiSchema, type View } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { ToastProvider } from "@effect/ui-kit";
 import { format, isValid } from "date-fns";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, Router, UiSchema, type View } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, X } from "lucide";
 import { CreateWorkout, UpdateWorkout } from "~/commands";
 import {

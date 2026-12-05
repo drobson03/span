@@ -1,7 +1,7 @@
-import { Command, Head, Router, UiSchema } from "@effect/ui";
-import { Html, HtmlHead } from "@effect/ui/html";
-import { ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
+import { Command, Head, Router, UiSchema } from "effect/ui";
+import { Html, HtmlHead } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Check, CircleAlert, X } from "lucide";
 import { User } from "~/domain";
 import { guard } from "~/guard";

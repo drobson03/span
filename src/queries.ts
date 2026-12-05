@@ -1,5 +1,5 @@
-import { Query } from "@effect/ui";
 import { Effect, Layer, Option, Schema } from "effect";
+import { Query } from "effect/ui";
 import { Api, call } from "~/api";
 import {
   AdminExerciseType,

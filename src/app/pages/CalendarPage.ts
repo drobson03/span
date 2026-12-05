@@ -1,5 +1,3 @@
-import { Head } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import {
   addDays,
   addMonths,
@@ -16,6 +14,8 @@ import {
 } from "date-fns";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Head } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { ChevronLeft, ChevronRight } from "lucide";
 import { chunk } from "~/lib/utils";
 import { GetWorkoutsForMonth } from "~/queries";

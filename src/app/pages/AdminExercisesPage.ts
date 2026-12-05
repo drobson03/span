@@ -1,8 +1,8 @@
-import { Command, Component, Head, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Menu, ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Menu, ToastProvider } from "effect/ui/kit";
 import { EllipsisVertical, Pencil, Trash } from "lucide";
 import { DeleteExerciseType } from "~/commands";
 import { AdminExerciseType } from "~/domain";

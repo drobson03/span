@@ -1,7 +1,7 @@
-import { Command, Component, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Menu, ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Menu, ToastProvider } from "effect/ui/kit";
 import { EllipsisVertical, Pencil, Trash } from "lucide";
 import { DeleteWorkout } from "~/commands";
 import { AppRoute } from "~/routes";

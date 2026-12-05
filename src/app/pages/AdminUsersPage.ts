@@ -1,8 +1,8 @@
-import { Command, Component, Head, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Dialog, Menu, ToastProvider } from "@effect/ui-kit";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Command, Component, Head, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Dialog, Menu, ToastProvider } from "effect/ui/kit";
 import {
   Ban,
   EllipsisVertical,
@@ -189,7 +189,7 @@ const UserMenu = Html.component({
           Settled: () => undefined,
         },
         view: (dialog) =>
-          h.div.class("contents").children(dialog.portal(h.dialog.class(dialogPortal))?.children(
+          h.div.class("contents").children(dialog.portal(h.div.class(dialogPortal))?.children(
             dialog.backdrop(h.div.class(dialogBackdrop)),
             dialog.viewport(h.div.class(dialogViewport)).children(
               dialog.popup(h.div.class(dialogPopup)).children(

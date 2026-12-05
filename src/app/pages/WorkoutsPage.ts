@@ -1,8 +1,8 @@
-import { Head, Mount, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { format } from "date-fns";
 import { Effect, Queue, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { Head, Mount, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { X } from "lucide";
 import type { WorkoutWithExercises } from "~/domain";
 import { cn, formatDuration } from "~/lib/utils";
@@ -83,7 +83,7 @@ const Filter = Def.fragment(
       shown.map((tag) =>
         h.button
           .key(tag)
-          .attrs({ type: "button", "aria-pressed": String(selected.has(tag)) })
+          .attrs({ type: "button", "aria-pressed": selected.has(tag) ? "true" : "false" })
           .class(
             badge({ variant: selected.has(tag) ? "default" : "outline" }),
             "hover:bg-accent cursor-pointer text-xs capitalize",

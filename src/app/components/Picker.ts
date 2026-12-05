@@ -1,7 +1,7 @@
-import { UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import { Combobox } from "@effect/ui-kit";
 import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
+import { Combobox } from "effect/ui/kit";
 import { Check, ChevronsUpDown } from "lucide";
 import { cn } from "~/lib/utils";
 import {

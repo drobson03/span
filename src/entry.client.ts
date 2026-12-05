@@ -1,6 +1,6 @@
 import "./app.css";
-import { BrowserRouter, HtmlHydrate } from "@effect/ui/html";
 import { Effect, Layer } from "effect";
+import { BrowserRouter, HtmlHydrate } from "effect/ui/html";
 import { ApiHttp } from "~/api";
 import { App } from "~/app/App";
 import { preloadPage } from "~/app/pages";

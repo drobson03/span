@@ -1,5 +1,5 @@
-import { Command } from "@effect/ui";
 import { Effect, Schema } from "effect";
+import { Command } from "effect/ui";
 import { Api, call } from "~/api";
 import { ApiError, ExerciseTypeInput, WorkoutInput } from "~/domain";
 import { ExerciseTypesTag, UsersTag, WorkoutsTag } from "~/queries";

@@ -1,6 +1,6 @@
-import { Command, Component, Router, Subscription, UiSchema } from "@effect/ui";
-import { Html } from "@effect/ui/html";
 import { Effect, Queue, Schema, Stream } from "effect";
+import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { AppRoute } from "~/routes";
 import { isPageLoaded, preloadPage } from "./pages";
 import { RoutePage } from "./RoutePage";
