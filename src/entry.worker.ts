@@ -1,10 +1,6 @@
 import assets from "virtual:client-assets";
-import { Effect, Layer, Option } from "effect";
-import {
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-} from "effect/http";
+import { Effect, Layer, Option, Scope } from "effect";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer, RpcTest } from "effect/rpc";
 import { Router } from "effect/ui";
 import { HtmlServer } from "effect/ui/html";
@@ -21,6 +17,7 @@ import {
   Database,
   RequestHeaders,
 } from "~/server/services";
+import { streamPage } from "~/server/streamPage";
 
 const escapeAttribute = (value: string) =>
   value.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
@@ -40,7 +37,18 @@ const preloadsFor = (route: AppRoute, signedIn: boolean) => {
   return { scripts: [...scripts], styles: [...styles] };
 };
 
-const document = (
+/**
+ * How long the render waits for data before the page goes out. The queries
+ * that miss it keep running and stream in after it.
+ */
+const budget = "50 millis";
+
+/**
+ * The document up to the state. The entry script is `async`, so the client
+ * hydrates while the rest still streams, and comes after the state, which it
+ * reads.
+ */
+const documentStart = (
   page: HtmlServer.Rendered<unknown>,
   preloads: ReturnType<typeof preloadsFor>,
 ) => `<!doctype html>
@@ -50,13 +58,15 @@ const document = (
     <link rel="preconnect" href="https://rsms.me/">
     <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
     ${[...assets.styles, ...preloads.styles].map((href) => `<link rel="stylesheet" href="${escapeAttribute(href)}">`).join("\n    ")}
-    ${preloads.scripts.map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`).join("\n    ")}
+    ${[...assets.scripts, ...preloads.scripts].map((href) => `<link rel="modulepreload" href="${escapeAttribute(href)}">`).join("\n    ")}
     ${page.head}
   </head>
   <body class="dark min-h-dvh min-w-dvw" ${page.bodyAttributes}>
     <div id="app">${page.html}</div>
     <script type="application/json" id="state">${HtmlServer.serializeState(page.state)}</script>
-    ${assets.scripts.map((src) => `<script type="module" src="${escapeAttribute(src)}"></script>`).join("\n    ")}
+    ${assets.scripts.map((src) => `<script type="module" async src="${escapeAttribute(src)}"></script>`).join("\n    ")}`;
+
+const documentEnd = `
   </body>
 </html>`;
 
@@ -82,59 +92,73 @@ const RpcRoutes = RpcServer.layerHttp({
  */
 const PageRoutes = HttpRouter.add("GET", "*", (request) =>
   Effect.gen(function* () {
-    const resolved = AppRoute.resolve(request.url);
-    if (Option.isNone(resolved)) {
-      return HttpServerResponse.text("Not found", { status: 404 });
-    }
-    const { route, redirected, invalid, notFound } = resolved.value;
+    // The request's services outlive the handler while the page streams.
+    const scope = yield* Scope.make();
+    let streaming = false;
+    return yield* Effect.gen(function* () {
+      const resolved = AppRoute.resolve(request.url);
+      if (Option.isNone(resolved)) {
+        return HttpServerResponse.text("Not found", { status: 404 });
+      }
+      const { route, redirected, invalid, notFound } = resolved.value;
 
-    const { db, auth } = yield* acquireRequestServices;
-    const headers = new Headers(request.headers as Record<string, string>);
-    const user = yield* sessionUser(auth, headers);
+      const { db, auth } = yield* acquireRequestServices;
+      const headers = new Headers(request.headers as Record<string, string>);
+      const user = yield* sessionUser(auth, headers);
 
-    const allowed = guard(route, user);
-    if (allowed._tag !== route._tag) {
-      return HttpServerResponse.redirect(AppRoute.print(allowed), {
-        status: 302,
+      const allowed = guard(route, user);
+      if (allowed._tag !== route._tag) {
+        return HttpServerResponse.redirect(AppRoute.print(allowed), {
+          status: 302,
+        });
+      }
+      if (redirected || invalid.length > 0) {
+        return HttpServerResponse.redirect(AppRoute.print(route), {
+          status: invalid.length > 0 ? 302 : 301,
+        });
+      }
+
+      const handlers = Layer.mergeAll(
+        HandlersLive,
+        Layer.succeed(Authentication)((effect) =>
+          user === null
+            ? Effect.die("Rendered a signed-in page without a session")
+            : effect.pipe(
+                Effect.provideService(CurrentUser, user),
+                Effect.provideService(Database, db),
+                Effect.provideService(Auth, auth),
+                Effect.provideService(RequestHeaders, headers),
+              ),
+        ),
+      );
+      const client = yield* RpcTest.makeClient(SpanRpcs).pipe(
+        Effect.provide(handlers),
+      );
+
+      const rendered = yield* HtmlServer.renderToHtml(
+        App,
+        { route, user },
+        { budget, includeProps: true, stream: true },
+      ).pipe(
+        Effect.provide(Router.static({ routes: AppRoute, url: request.url })),
+        Effect.provideService(Api, client),
+      );
+      const page = streamPage({
+        page: rendered,
+        start: documentStart(rendered, preloadsFor(route, user !== null)),
+        end: documentEnd,
+        status: notFound ? 404 : 200,
+        scope,
       });
-    }
-    if (redirected || invalid.length > 0) {
-      return HttpServerResponse.redirect(AppRoute.print(route), {
-        status: invalid.length > 0 ? 302 : 301,
-      });
-    }
-
-    const handlers = Layer.mergeAll(
-      HandlersLive,
-      Layer.succeed(Authentication)((effect) =>
-        user === null
-          ? Effect.die("Rendered a signed-in page without a session")
-          : effect.pipe(
-              Effect.provideService(CurrentUser, user),
-              Effect.provideService(Database, db),
-              Effect.provideService(Auth, auth),
-              Effect.provideService(RequestHeaders, headers),
-            ),
+      streaming = page.streaming;
+      return page.response;
+    }).pipe(
+      Scope.provide(scope),
+      Effect.onExit((exit) =>
+        streaming ? Effect.void : Scope.close(scope, exit),
       ),
     );
-    const client = yield* RpcTest.makeClient(SpanRpcs).pipe(
-      Effect.provide(handlers),
-    );
-
-    const page = yield* HtmlServer.renderToHtml(
-      App,
-      { route, user },
-      { budget: "3 seconds", includeProps: true },
-    ).pipe(
-      Effect.provide(Router.static({ routes: AppRoute, url: request.url })),
-      Effect.provideService(Api, client),
-    );
-
-    return HttpServerResponse.text(document(page, preloadsFor(route, user !== null)), {
-      status: notFound ? 404 : 200,
-      contentType: "text/html",
-    });
-  }).pipe(Effect.scoped),
+  }),
 );
 
 const makeHandler = () =>

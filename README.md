@@ -5,6 +5,7 @@ A workout tracking app with analytics and calendar views. Built with [Effect UI]
 ## Tech Stack
 
 - **UI:** [Effect UI](https://ui.effect.website) (`effect/ui`, server-rendered and hydrated, with queries and commands) and `effect/ui/kit` for menus, dialogs, popovers, comboboxes and toasts
+- **Streaming SSR:** a page goes out after 50 ms of waiting for data. Queries still running stream in after it as they finish, and the browser hydrates straight away and uses them instead of fetching. This needs a local patch to `effect` ([patches/effect@4.2.0.patch](patches/effect@4.2.0.patch)), so `effect` is pinned to that exact version
 - **API:** [Effect RPC](https://effect.website), one `SpanRpcs` group served at `/api/rpc`. Server renders call the handlers in-process
 - **Hosting:** Cloudflare Workers, deployed with [Alchemy](https://alchemy.run) (`alchemy.run.ts`)
 - **Database:** PostgreSQL (Neon) through [Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/), with [Drizzle ORM](https://orm.drizzle.team)
@@ -139,5 +140,5 @@ src/
 ├── guard.ts         # Which routes a visitor may see
 ├── ui.ts            # Styling helpers and small view pieces
 ├── lib/utils.ts
-└── server/          # RPC handlers, request services, env, Drizzle schema
+└── server/          # RPC handlers, request services, page streaming, env, Drizzle schema
 ```
