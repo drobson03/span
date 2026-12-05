@@ -37,7 +37,8 @@ export class Website extends Cloudflare.Website.Vite<Website>()(
         });
 
     return {
-      domain: hostname,
+      ...(hostname ? { domain: hostname } : {}),
+      main: "src/entry.worker.ts",
       dev: {
         port: 3000,
         strictPort: true,

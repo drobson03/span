@@ -42,9 +42,9 @@ export const Database = Effect.gen(function* () {
     project,
     migrations: MIGRATIONS,
     // Pushed forward on every deploy, so only abandoned previews expire.
-    expiresAt: isPreviewStage(stage)
-      ? new Date(Date.now() + PREVIEW_BRANCH_TTL_MS).toISOString()
-      : undefined,
+    ...(isPreviewStage(stage)
+      ? { expiresAt: new Date(Date.now() + PREVIEW_BRANCH_TTL_MS).toISOString() }
+      : {}),
   });
 
   return { origin: branch.origin, pooledOrigin: branch.pooledOrigin };

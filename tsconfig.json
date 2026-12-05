@@ -1,5 +1,6 @@
 {
-  "include": ["**/*.ts", "**/*.tsx", "public/script*.js"],
+  "include": ["**/*.ts", "public/script*.js"],
+  "exclude": ["node_modules", "dist", ".alchemy"],
   "compilerOptions": {
     "esModuleInterop": true,
     "skipLibCheck": true,
@@ -11,6 +12,7 @@
     // "verbatimModuleSyntax": true,
 
     "strict": true,
+    "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "forceConsistentCasingInFileNames": true,
@@ -21,7 +23,6 @@
 
     "lib": ["esnext", "dom", "dom.iterable"],
     "types": ["vite/client", "@cloudflare/workers-types"],
-    "jsx": "react-jsx",
 
     "paths": {
       "~/*": ["./src/*"]

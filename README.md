@@ -1,16 +1,17 @@
 # Span
 
-A workout tracking app with analytics and calendar views. Built with TanStack Start (React), Drizzle ORM, and Neon Postgres, deployed to Cloudflare Workers with [Alchemy](https://alchemy.run).
+A workout tracking app with analytics and calendar views. Built with [Effect UI](https://ui.effect.website) and Effect RPC, Drizzle ORM, and Neon Postgres, deployed to Cloudflare Workers with [Alchemy](https://alchemy.run).
 
 ## Tech Stack
 
-- **Framework:** [TanStack Start](https://tanstack.com/start) (React 19, Vite, SSR)
+- **UI:** [Effect UI](https://ui.effect.website) (`@effect/ui`, server-rendered and hydrated, with queries and commands) and `@effect/ui-kit` for menus, dialogs, popovers, comboboxes and toasts
+- **API:** [Effect RPC](https://effect.website), one `SpanRpcs` group served at `/api/rpc`. Server renders call the handlers in-process
 - **Hosting:** Cloudflare Workers, deployed with [Alchemy](https://alchemy.run) (`alchemy.run.ts`)
 - **Database:** PostgreSQL (Neon) through [Cloudflare Hyperdrive](https://developers.cloudflare.com/hyperdrive/), with [Drizzle ORM](https://orm.drizzle.team)
 - **Auth:** [Better Auth](https://www.better-auth.com)
-- **Styling:** Tailwind CSS v4, Radix UI, shadcn/ui
-- **Charts:** Recharts
-- **Validation:** Valibot
+- **Styling:** Tailwind CSS v4, Lucide icons
+- **Charts:** hand-drawn SVG
+- **Validation:** Effect Schema
 
 ## Getting Started
 
@@ -75,7 +76,7 @@ pnpm dev
 Migrations live in `migrations/` and are applied by Alchemy on deploy, to the production project on `prod` and to each stage's branch elsewhere. Alchemy records applied migrations in the `__alchemy_migrations` table.
 
 ```bash
-# After editing src/lib/server/db/schema, generate a migration and commit it
+# After editing src/server/db/schema, generate a migration and commit it
 pnpm db:generate
 
 # Try it on your own branch, then open a PR; merging applies it to production
@@ -115,14 +116,28 @@ Each Neon branch is a copy of production, so an admin promoted in production is 
 ## Project Structure
 
 ```
-alchemy.run.ts     # Alchemy stack: Worker, Hyperdrive, Neon
-infra/             # Deploy-time resources (Neon project/branch, Hyperdrive)
-migrations/        # drizzle-kit migrations, applied by Alchemy
+alchemy.run.ts       # Alchemy stack: Worker, Hyperdrive, Neon
+infra/               # Deploy-time resources (Neon project/branch, Hyperdrive)
+migrations/          # drizzle-kit migrations, applied by Alchemy
 src/
-├── components/    # UI components
-├── hooks/         # React hooks
-├── lib/
-│   ├── client/    # Client-side utilities
-│   └── server/    # Server-side code (auth, db, API functions)
-└── routes/        # TanStack Router file-based routes
+├── entry.worker.ts  # Worker: auth routes, RPC endpoint, server rendering
+├── entry.client.ts  # Browser: hydrates the server-rendered page
+├── app/             # Effect UI components
+│   ├── App.ts       # Root: routing, auth guard, toasts
+│   ├── Shell.ts     # Sidebar layout around the current page
+│   ├── RoutePage.ts # Which page each route shows
+│   ├── pages.ts     # Lazily loaded pages (Component.lazy), one chunk each
+│   ├── prefetch.ts  # On link hover: load the page's chunk, then its data
+│   ├── pages/       # One component per route
+│   └── components/  # Shared components (menus, pickers, charts, editors)
+├── domain.ts        # Schemas shared by client and server
+├── rpc.ts           # RPC definitions and the authentication middleware
+├── api.ts           # RPC client
+├── queries.ts       # Cached, invalidatable reads
+├── commands.ts      # Writes, and the queries they invalidate
+├── routes.ts        # Typed routes
+├── guard.ts         # Which routes a visitor may see
+├── ui.ts            # Styling helpers and small view pieces
+├── lib/utils.ts
+└── server/          # RPC handlers, request services, env, Drizzle schema
 ```
