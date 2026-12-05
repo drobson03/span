@@ -6,10 +6,7 @@ import {
   isBefore,
   isSameDay,
   isSameMonth,
-  isValid,
-  parse,
   startOfISOWeek,
-  startOfMonth,
   subMonths,
 } from "date-fns";
 import { Schema } from "effect";
@@ -17,16 +14,12 @@ import { AsyncResult } from "effect/reactivity";
 import { Head } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronLeft, ChevronRight } from "lucide";
+import { monthOf } from "~/lib/dates";
 import { chunk } from "~/lib/utils";
 import { GetWorkoutsForMonth } from "~/queries";
 import { AppRoute } from "~/routes";
 import { Icon } from "~/ui";
 
-/** The month a `yyyy-MM` param names, or this month. */
-const monthOf = (param: string | null) => {
-  const parsed = param === null ? new Date() : parse(param, "yyyy-MM", new Date());
-  return startOfMonth(isValid(parsed) ? parsed : new Date());
-};
 
 /** Six weeks from the Monday on or before the 1st. */
 const datesFor = (month: Date) => {

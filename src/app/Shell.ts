@@ -1,5 +1,5 @@
-import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Layer, Schema } from "effect";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import {
   Calendar,
@@ -15,10 +15,12 @@ import {
   Users,
 } from "lucide";
 import { User } from "~/domain";
+import { guard } from "~/guard";
 import { cn, isAdmin } from "~/lib/utils";
 import { QueriesLive } from "~/queries";
 import { AppRoute } from "~/routes";
-import { button, Icon, Separator, } from "~/ui";
+import { button, Icon, Separator } from "~/ui";
+import { LoadRoute } from "./loaders";
 import { Prefetch } from "./prefetch";
 import { RoutePage } from "./RoutePage";
 
@@ -26,12 +28,20 @@ const ShellMessage = UiSchema.TaggedEnum({
   ClickedToggleSidebar: {},
   ClickedToggleMobileNav: {},
   ClickedNavLink: {},
+  RequestedRoute: { route: AppRoute },
+  LoadedRoute: { route: AppRoute },
 });
 
 const ShellDef = Html.component({
   name: "Shell",
   props: Schema.Struct({ route: AppRoute, user: User }),
-  model: Schema.Struct({ collapsed: Schema.Boolean, mobileOpen: Schema.Boolean }),
+  model: Schema.Struct({
+    collapsed: Schema.Boolean,
+    mobileOpen: Schema.Boolean,
+    // The route whose page is showing, and the one loading to replace it
+    shown: AppRoute,
+    next: Schema.NullOr(AppRoute),
+  }),
   message: ShellMessage,
 });
 
@@ -177,8 +187,8 @@ const crumbs = (route: AppRoute): ReadonlyArray<Crumb> =>
     NotFound: () => [{ title: "Not found" }],
   });
 
-const Breadcrumbs = ShellDef.fragment((h) => {
-  const items = crumbs(h.props.route);
+const Breadcrumbs = ShellDef.fragment((h, route: AppRoute) => {
+  const items = crumbs(route);
   return h.nav.attr("aria-label", "breadcrumb").children(
     h.ol
       .class(
@@ -217,14 +227,47 @@ const Breadcrumbs = ShellDef.fragment((h) => {
 });
 
 export const Shell = ShellDef.make({
-  init: () => ({ collapsed: false, mobileOpen: false }),
+  init: ($) => ({
+    collapsed: false,
+    mobileOpen: false,
+    shown: $.props.route,
+    next: null,
+  }),
 
   update: {
     ClickedToggleSidebar: ($) => $.evolve({ collapsed: !$.model.collapsed }),
     ClickedToggleMobileNav: ($) =>
       $.evolve({ mobileOpen: !$.model.mobileOpen }),
     ClickedNavLink: ($) => $.evolve({ mobileOpen: false }),
+    RequestedRoute: ($, { route }) => {
+      // The App redirects a route the user can't see
+      if (guard(route, $.props.user)._tag !== route._tag) return $.model;
+      if (AppRoute.print(route) === AppRoute.print($.model.shown)) {
+        return $.evolve({ next: () => null });
+      }
+      return $.evolve({ next: () => route }).run(
+        LoadRoute.make({ route }).pipe(
+          Command.as(ShellMessage.LoadedRoute({ route })),
+        ),
+      );
+    },
+    // Only the latest navigation shows; one it superseded is dropped
+    LoadedRoute: ($, { route }) =>
+      $.model.next === null ||
+      AppRoute.print($.model.next) !== AppRoute.print(route)
+        ? $.model
+        : $.evolve({ shown: () => route, next: () => null }),
   },
+
+  // The page and breadcrumbs follow `shown`, the sidebar follows the URL, so a
+  // click shows at once while the current page stays until the next one loads.
+  subscriptions: ({ model }) => [
+    Router.subscription(AppRoute, model.next ?? model.shown, (route) =>
+      ShellMessage.RequestedRoute({ route }),
+    ),
+    // Scroll and focus wait for the page to show
+    model.next !== null && Router.unsettled,
+  ],
 
   view: (h, model) =>
     h.div.class("bg-sidebar flex min-h-svh w-full").children(
@@ -283,15 +326,17 @@ export const Shell = ShellDef.make({
                 .on("click", ShellMessage.ClickedToggleSidebar())
                 .children(Icon(h, PanelLeft)),
               Separator(h, "vertical").class("mr-2 h-4"),
-              Breadcrumbs(h),
+              Breadcrumbs(h, model.shown),
             ),
           h.div.class("flex grow flex-col gap-4 p-4").children(
             RoutePage(h, {
               key: "page",
-              props: { route: h.props.route, userId: h.props.user.id },
+              props: { route: model.shown, userId: h.props.user.id },
             }),
             Prefetch(h, { key: "prefetch", props: { userId: h.props.user.id } }),
           ),
         ),
     ),
-}).pipe(Component.provide(QueriesLive));
+}).pipe(
+  Component.provide(LoadRoute.layer.pipe(Layer.provideMerge(QueriesLive))),
+);

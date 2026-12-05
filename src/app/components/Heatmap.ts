@@ -1,12 +1,12 @@
 
-import { add, endOfWeek, format, isBefore, isSameDay } from "date-fns";
+import { add, format, isBefore, isSameDay } from "date-fns";
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Html } from "effect/ui/html";
+import { heatmapStart } from "~/lib/dates";
 import { GetWorkoutsSince } from "~/queries";
 import { card, cardContent, cardHeader, cardTitle } from "~/ui";
 
-const firstDay = (today: Date) => add(endOfWeek(today), { days: 1, weeks: -53 });
 
 /** A year of days, filled in where a workout was logged. */
 export const Heatmap = Html.component({
@@ -16,7 +16,7 @@ export const Heatmap = Html.component({
   queries: {
     workouts: {
       query: GetWorkoutsSince,
-      args: () => ({ since: format(firstDay(new Date()), "yyyy-MM-dd") }),
+      args: () => ({ since: format(heatmapStart(new Date()), "yyyy-MM-dd") }),
     },
   },
 }).make({
@@ -25,7 +25,7 @@ export const Heatmap = Html.component({
   view: (h) => {
     const today = new Date();
     const dates: Date[] = [];
-    for (let date = firstDay(today); isBefore(date, today); date = add(date, { days: 1 })) {
+    for (let date = heatmapStart(today); isBefore(date, today); date = add(date, { days: 1 })) {
       dates.push(date);
     }
     dates.push(today);
